@@ -1,0 +1,24 @@
+{
+  "title": "pySolex-Foccus: focus and alignment assistant for the Sol'Ex spectroheliograph",
+  "upload_type": "software",
+  "license": "MIT",
+  "access_right": "open",
+  "description": "<p>SharpCap (IronPython) script that measures, in the live view, the width of the spectral lines, of the dust lines on the slit and of the solar limb, to guide the focusing and alignment of a Sol'Ex spectroheliograph. Interface in English, French, Italian and Portuguese.</p>",
+  "creators": [
+    {
+      "name": "Andrade, Luis Humberto C.",
+      "affiliation": "Universidade Estadual de Mato Grosso do Sul (UEMS), Dourados-MS, Brazil"
+    },
+    {
+      "name": "Lima, Sandro Marcio",
+      "affiliation": "Universidade Estadual de Mato Grosso do Sul (UEMS), Dourados-MS, Brazil"
+    }
+  ],
+  "keywords": [
+    "Sol'Ex",
+    "spectroheliograph",
+    "solar astronomy",
+    "SharpCap",
+    "focusing"
+  ]
+}

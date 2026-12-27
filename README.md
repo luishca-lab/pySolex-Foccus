@@ -1,50 +1,71 @@
 # pySolex-Foccus
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25307562.svg)](https://doi.org/10.5281/zenodo.25307562)
+
+**English** · [Français](README.fr.md) · [Italiano](README.it.md) · [Português](README.pt-BR.md)
 
 <img src="pySolex_Foccus.png" width="128" alt="pySolex-Foccus icon">
 
-Assistente de **foco e alinhamento** do espectroheliógrafo **Sol'Ex**, em forma de script para o **SharpCap** (IronPython).
+**Focus and alignment** assistant for the **Sol'Ex** spectroheliograph, as a script for **SharpCap** (IronPython).
+The window is available in **English, French, Italian and Portuguese** (language selector in the window).
 
-O script captura quadros da visualização ao vivo e mede, em tempo real:
+<img src="window_en.png" width="850" alt="pySolex-Foccus window">
 
-| Medida | O que indica |
+*Window drawn from simulated data.*
+
+The script captures frames from the live view and measures them while you turn the focus:
+
+| Measurement | What it tells you |
 |---|---|
-| Largura das linhas espectrais (eixo espectral) | foco da objetiva da câmera (125 mm) |
-| Largura dos riscos de poeira da fenda (eixo da fenda) | foco da colimadora (80 mm) e astigmatismo |
-| Largura da borda do Sol (limbo no meio da fenda) | foco do telescópio |
-| Espessura da imagem da fenda em ordem 0 | foco da câmera sem a dispersão da rede |
+| Width of the spectral lines (spectral axis) | focus of the camera lens (125 mm) |
+| Width of the dust lines on the slit (slit axis) | focus of the collimator (80 mm) and astigmatism |
+| Width of the solar limb (limb in the middle of the slit) | telescope focus |
+| Thickness of the slit image in order 0 | camera lens focus without the dispersion of the grating |
 
-As medidas aparecem em gráficos e em **curvas em V** (largura × tempo enquanto se gira o foco);
-o mínimo de cada curva indica o melhor foco. O diagnóstico em texto diz o que ajustar.
+The results are shown as plots and **V-curves** (width × time while the focus is being turned): the minimum of each
+curve is the best focus. A text diagnosis tells you what to adjust.
 
-## Requisitos
+## Requirements
 - SharpCap 4.x **Pro** (scripting)
-- Câmera monocromática compatível com o SharpCap (testado com QHY183M)
+- Monochrome camera supported by SharpCap (tested with a QHY183M)
 
-## Instalação
-1. Baixe `pySolex_Foccus.py` (o ícone já vem embutido no script).
-2. No SharpCap: **Scripting → Run Script…** e escolha o arquivo.
-3. Clique no botão **pySolex-Foccus** na barra do SharpCap.
-   Para carregá-lo sempre: **File → SharpCap Settings → Startup Scripts**.
+## Installation
+1. Download `pySolex_Foccus.py` (click the file, then the *Download raw file* button). The icon is embedded.
+2. In SharpCap: **Scripting → Run Script…** and select the file.
+3. Click the **pySolex-Foccus** button in the SharpCap toolbar.
+   To load it every time: **File → SharpCap Settings → Startup Scripts**.
 
-## Uso resumido
-1. Sol parado na fenda, linha Hα no centro da ROI, sem saturar. **▶ Iniciar**.
-2. **Zerar** e gire devagar o foco da câmera, atravessando o melhor ponto: o mínimo da curva azul é o foco.
-3. Se os mínimos das linhas (azul) e da poeira (laranja) não coincidirem, ajuste a colimadora e repita.
-4. Leve o limbo ao meio da fenda, **Zerar** e gire o foco do telescópio: o mínimo da curva vermelha é o foco.
-5. **Modo Ordem 0** (rede como espelho): mede a espessura da imagem da fenda.
+## Quick start
+> Never look at the Sun through the telescope or an unfiltered guide scope.
 
-## Parâmetros padrão (editáveis na janela)
-Pixel 2,4 µm, binning 2, fenda 7 µm, colimadora 80 mm, objetiva 125 mm, rede 2400 l/mm, focal do telescópio 500 mm.
+1. Sun stationary on the slit, Hα line in the center of the ROI, not saturated. Click **▶ Start**.
+2. Click **Reset history** and slowly turn the **camera lens focus**, passing through the best point: the minimum of the
+   blue curve is the focus.
+3. If the minima of the lines (blue) and of the dust (orange) do not coincide, adjust the **collimator** and repeat.
+4. Bring the limb to the middle of the slit, click **Reset history** and turn the **telescope focus**: the minimum of
+   the red curve is the focus.
+5. **Order 0 mode** (grating as a mirror) measures the thickness of the slit image.
+6. Click **■ Stop** and close the window before running a scanning script, such as
+   [pySolex-Scan](https://github.com/luishca-lab/pySolex-Scan).
 
-## Autoria
-© 2026 **Prof. Dr. Luis Humberto C. Andrade** e **Sandro Marcio Lima** — Grupo de Espectroscopia Óptica e Fototérmica (GEOF),
-Universidade Estadual de Mato Grosso do Sul (UEMS), Dourados-MS, Brasil.
+## Default parameters
+Editable in the window: pixel 2.4 µm, binning 2, slit 7 µm, telescope focal length 500 mm, seeing 3″.
+Fixed at the top of the script (`DEFAULTS`): collimator 80 mm, camera lens 125 mm, grating 2400 lines/mm.
 
-Programa desenvolvido com o auxílio da inteligência artificial **Claude (Anthropic)**.
+## Changelog
+**v1.7.1**
+- Window in English, French, Italian and Portuguese.
+- Fixed an error shown by SharpCap when the window was closed during a measurement.
+- *Stop* responds faster; the instructions in the window can be scrolled on small screens.
+- README in English, French and Italian; the script can now be downloaded directly.
 
-Licença MIT (ver `LICENSE`).
+**v1.6.2** – first public version (Portuguese only).
 
----
-*English:* pySolex-Foccus is a SharpCap (IronPython) script that measures, live, the width of spectral lines,
-slit dust lines and the solar limb to guide focusing and alignment of a Sol'Ex spectroheliograph.
-Developed by L. H. C. Andrade and S. M. Lima with the assistance of Claude (Anthropic).
+## Authors
+© 2026 **Prof. Dr. Luis Humberto C. Andrade** and **Sandro Marcio Lima** — Optical and Photothermal Spectroscopy Group
+(GEOF), State University of Mato Grosso do Sul (UEMS), Dourados-MS, Brazil.
+
+Developed with the assistance of the artificial intelligence **Claude (Anthropic)**. MIT License (see `LICENSE`).
+
+## How to cite
+Andrade, L. H. C.; Lima, S. M. *pySolex-Foccus: focus and alignment assistant for the Sol'Ex spectroheliograph*
+(v1.7.1). Zenodo, 2026. https://doi.org/10.5281/zenodo.25307562
