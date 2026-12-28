@@ -1,3 +1,16 @@
+> **⚠ Known issues in v1.7.1: a new version is being prepared**
+>
+> Thanks to the first users who tested the script. These problems are being fixed in v1.8.0:
+>
+> - **The window does not open by itself.** After running the script, click the **pySolex-Foccus** button on the SharpCap toolbar. If you do not see it, look behind the small arrow at the right end of the toolbar.
+> - **Stop:** one user reported that SharpCap seemed to keep saving FITS files after *Stop*. After stopping, please check the output format in SharpCap and select your usual one again if needed. Click the toolbar button only once, because each click opens another window.
+> - **Focal lengths:** the script assumes an 80 mm collimator and a 125 mm camera lens. For other instruments, change `f_col` and `f_cam` near the top of the file. Otherwise the values in arcseconds and ångströms are wrong; the widths in pixels are correct.
+> - **Limb edge plot:** the green "best seen" curve is the frame with the best spectral lines, not the one with the sharpest limb. Please ignore it for now.
+> - **Collimator:** if there is no visible dust on the slit, the script cannot check the collimator. Ignore the advice to evaluate it with the limb.
+>
+> **Tip:** use a taller ROI than for imaging (about 240 rows at bin 1) and a shorter exposure, so that nothing is saturated.
+>
+> Found something else? Please open an **Issue** on this page.
 # pySolex-Foccus
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25307562.svg)](https://doi.org/10.5281/zenodo.25307562)
 
