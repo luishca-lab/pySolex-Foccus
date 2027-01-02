@@ -7,21 +7,25 @@ Optical and Photothermal Spectroscopy Group (GEOF), State University of Mato Gro
 MIT License (see LICENSE).
 Developed by L. H. C. Andrade and S. M. Lima, with the assistance of the artificial intelligence Claude (Anthropic).
 
-Installation: SharpCap > Scripting > Run Script... > select this file, then click the "pySolex-Foccus" button
-in the SharpCap toolbar. (Every time: SharpCap > File > SharpCap Settings > Startup Scripts.)
+Installation: SharpCap > Scripting > Run Script... > select this file. The window opens by itself, and the
+"pySolex-Foccus" button in the SharpCap toolbar opens it again.
+(Every time: SharpCap > File > SharpCap Settings > Startup Scripts.)
 
 The script captures frames from the live view (temporary FITS) and measures the sharpness of
-  * fine spectral lines   -> camera lens focus (125 mm), spectral axis
+  * fine spectral lines   -> camera lens focus, spectral axis
   * dust lines on the slit -> slit axis (camera lens / collimator)
   * solar limb            -> telescope focus
-and tells what to adjust. Do not run it together with the scanning script.
+and tells what to adjust. The telescope can also be focused automatically with a motor focuser connected to
+SharpCap (the motor sweeps a small range, confirmed by the user, and stops at the sharpest limb). Do not run it together with the scanning script.
 Frame: rows = wavelength, columns = position along the slit.
 Window in English, Portuguese, French and Italian.
 """
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 AUTHOR = "L. H. C. Andrade & S. M. Lima"
 DEFAULTS = dict(pixel_um=2.4, binning=2, slit_um=7.0, f_col=80.0, f_cam=125.0, grooves=2400.0,
-                beta_deg=38.0, f_tel=500.0, seeing_arcsec=3.0, avg_frames=1, interval_s=1.0)
+                beta_deg=38.0, f_tel=500.0, seeing_arcsec=3.0, avg_frames=1, interval_s=1.0,
+                af_step=50, af_points=11, af_frames=5, af_backlash=200, autoopen=1)
+INT_KEYS = ("binning", "avg_frames", "af_step", "af_points", "af_frames", "af_backlash", "autoopen")
 
 # ============================================================================
 #  NÚCLEO DE ANÁLISE (Python puro, compatível com IronPython 3.4 do SharpCap)
@@ -37,6 +41,126 @@ NAN = float("nan")
 LANGS = [("en", "English"), ("pt", "Português"), ("fr", "Français"), ("it", "Italiano")]
 _LANG = ["en"]
 TR = {
+    "▶ Autofoco do telescópio":
+        ("▶ Telescope autofocus",
+         "▶ Autofocus du télescope",
+         "▶ Autofocus del telescopio"),
+    "Colimador mm":
+        ("Collimator mm",
+         "Collimateur mm",
+         "Collimatore mm"),
+    "Lente da câmera mm":
+        ("Camera lens mm",
+         "Objectif caméra mm",
+         "Obiettivo camera mm"),
+    "Passo":
+        ("Step",
+         "Pas",
+         "Passo"),
+    "Pontos":
+        ("Points",
+         "Points",
+         "Punti"),
+    "Quadros/ponto":
+        ("Frames/point",
+         "Images/point",
+         "Fotogrammi/punto"),
+    "Folga":
+        ("Backlash",
+         "Jeu",
+         "Gioco"),
+    "Abrir esta janela ao rodar o script":
+        ("Open this window when the script runs",
+         "Ouvrir cette fenêtre au lancement du script",
+         "Apri questa finestra all'avvio dello script"),
+    "Para focar o telescópio, traga a borda do Sol para perto do meio do quadro: agora não há borda para medir.":
+        ("To focus the telescope, bring the edge of the Sun near the middle of the frame: there is no edge to measure now.",
+         "Pour la mise au point du télescope, amenez le bord du Soleil près du milieu de l'image : il n'y a pas de bord à mesurer actuellement.",
+         "Per mettere a fuoco il telescopio, porta il bordo del Sole vicino al centro del fotogramma: ora non c'è un bordo da misurare."),
+    "Linhas do espectro nítidas, mas o foco do TELESCÓPIO ainda não foi verificado.":
+        ("Spectral lines sharp, but the TELESCOPE focus has not been checked yet.",
+         "Raies spectrales nettes, mais la mise au point du TÉLESCOPE n'a pas encore été vérifiée.",
+         "Righe spettrali nitide, ma il fuoco del TELESCOPIO non è ancora stato verificato."),
+    "Poucas linhas finas no quadro: use uma ROI mais alta (cerca de 240 linhas em bin 1).":
+        ("Few fine lines in the frame: use a taller ROI (about 240 rows at bin 1).",
+         "Peu de raies fines dans l'image : utilisez une ROI plus haute (environ 240 lignes en bin 1).",
+         "Poche righe sottili nel fotogramma: usa una ROI più alta (circa 240 righe in bin 1)."),
+    "ATENÇÃO: o formato de saída do SharpCap ficou em FITS. Escolha de novo %s no SharpCap.":
+        ("WARNING: the SharpCap output format is still FITS. Select %s again in SharpCap.",
+         "ATTENTION : le format de sortie de SharpCap est resté en FITS. Choisissez de nouveau %s dans SharpCap.",
+         "ATTENZIONE: il formato di uscita di SharpCap è rimasto FITS. Seleziona di nuovo %s in SharpCap."),
+    "Nenhum focalizador motorizado conectado no SharpCap.":
+        ("No motor focuser is connected in SharpCap.",
+         "Aucun focuser motorisé n'est connecté dans SharpCap.",
+         "Nessun focheggiatore motorizzato collegato in SharpCap."),
+    "A varredura iria de %d a %d, fora do curso do focalizador (0 a %s). O motor não foi movido. Diminua o passo, os pontos ou a folga.":
+        ("The sweep would go from %d to %d, outside the focuser range (0 to %s). The motor was not moved. Reduce the step, the points or the backlash.",
+         "Le balayage irait de %d à %d, hors de la course du focuser (0 à %s). Le moteur n'a pas bougé. Réduisez le pas, les points ou le jeu.",
+         "La scansione andrebbe da %d a %d, fuori dalla corsa del focheggiatore (0 a %s). Il motore non è stato mosso. Riduci il passo, i punti o il gioco."),
+    "O motor vai se mover entre %d e %d (agora está em %d), em %d pontos.\n\nO Sol deve estar parado na fenda, com uma borda perto do meio do quadro e sem saturar. Confirme que esse curso está livre.\n\nComeçar?":
+        ("The motor will move between %d and %d (it is now at %d), in %d points.\n\nThe Sun must be stationary on the slit, with one edge near the middle of the frame and not saturated. Make sure this range is free.\n\nStart?",
+         "Le moteur va se déplacer entre %d et %d (il est maintenant à %d), en %d points.\n\nLe Soleil doit être immobile sur la fente, avec un bord près du milieu de l'image et sans saturation. Vérifiez que cette course est libre.\n\nCommencer ?",
+         "Il motore si muoverà tra %d e %d (ora è a %d), in %d punti.\n\nIl Sole deve essere fermo sulla fenditura, con un bordo vicino al centro del fotogramma e senza saturazione. Verifica che questa corsa sia libera.\n\nIniziare?"),
+    "Autofoco: medindo antes de mover o motor…":
+        ("Autofocus: measuring before moving the motor…",
+         "Autofocus : mesure avant de déplacer le moteur…",
+         "Autofocus: misura prima di muovere il motore…"),
+    "Autofoco: ponto %d de %d…":
+        ("Autofocus: point %d of %d…",
+         "Autofocus : point %d sur %d…",
+         "Autofocus: punto %d di %d…"),
+    "O focalizador não terminou o movimento.":
+        ("The focuser did not finish the movement.",
+         "Le focuser n'a pas terminé le mouvement.",
+         "Il focheggiatore non ha terminato il movimento."),
+    "Imagem saturada: reduza a exposição ou o ganho. O motor não foi movido.":
+        ("Saturated image: reduce exposure or gain. The motor was not moved.",
+         "Image saturée : réduisez l'exposition ou le gain. Le moteur n'a pas bougé.",
+         "Immagine satura: riduci l'esposizione o il guadagno. Il motore non è stato mosso."),
+    "Não há borda do Sol perto do meio do quadro. O motor não foi movido.":
+        ("There is no solar edge near the middle of the frame. The motor was not moved.",
+         "Il n'y a pas de bord du Soleil près du milieu de l'image. Le moteur n'a pas bougé.",
+         "Non c'è un bordo del Sole vicino al centro del fotogramma. Il motore non è stato mosso."),
+    "O melhor ponto está no fim da varredura (posição %d). O focalizador ficou lá: clique de novo no autofoco para continuar.":
+        ("The best point is at the end of the sweep (position %d). The focuser stayed there: click autofocus again to continue.",
+         "Le meilleur point est au bout du balayage (position %d). Le focuser y est resté : cliquez de nouveau sur l'autofocus pour continuer.",
+         "Il punto migliore è alla fine della scansione (posizione %d). Il focheggiatore è rimasto lì: clicca di nuovo sull'autofocus per continuare."),
+    "Telescópio focado na posição %d: limbo de %.1f px (%.1f″). Antes: %.1f px na posição %d.":
+        ("Telescope focused at position %d: limb %.1f px (%.1f″). Before: %.1f px at position %d.",
+         "Télescope au point à la position %d : limbe de %.1f px (%.1f″). Avant : %.1f px à la position %d.",
+         "Telescopio a fuoco alla posizione %d: lembo %.1f px (%.1f″). Prima: %.1f px alla posizione %d."),
+    "O resultado não ficou melhor que o inicial (turbulência?). O focalizador voltou à posição %d. Tente com mais quadros por ponto.":
+        ("The result was not better than at the start (seeing?). The focuser went back to position %d. Try more frames per point.",
+         "Le résultat n'est pas meilleur qu'au départ (turbulence ?). Le focuser est revenu à la position %d. Essayez avec plus d'images par point.",
+         "Il risultato non è migliore di quello iniziale (seeing?). Il focheggiatore è tornato alla posizione %d. Prova con più fotogrammi per punto."),
+    "A largura do limbo quase não mudou: aumente o passo. O focalizador voltou à posição %d.":
+        ("The limb width hardly changed: increase the step. The focuser went back to position %d.",
+         "La largeur du limbe n'a presque pas changé : augmentez le pas. Le focuser est revenu à la position %d.",
+         "La larghezza del lembo è cambiata pochissimo: aumenta il passo. Il focheggiatore è tornato alla posizione %d."),
+    "A borda do Sol sumiu em muitos pontos: diminua o passo ou recentre o Sol. O focalizador voltou à posição %d.":
+        ("The solar edge was lost at many points: reduce the step or re-center the Sun. The focuser went back to position %d.",
+         "Le bord du Soleil a été perdu sur de nombreux points : réduisez le pas ou recentrez le Soleil. Le focuser est revenu à la position %d.",
+         "Il bordo del Sole è stato perso in molti punti: riduci il passo o ricentra il Sole. Il focheggiatore è tornato alla posizione %d."),
+    "Autofoco interrompido na posição %d. A posição inicial era %d.":
+        ("Autofocus stopped at position %d. The initial position was %d.",
+         "Autofocus interrompu à la position %d. La position initiale était %d.",
+         "Autofocus interrotto alla posizione %d. La posizione iniziale era %d."),
+    "A posição inicial era %d.":
+        ("The initial position was %d.",
+         "La position initiale était %d.",
+         "La posizione iniziale era %d."),
+    "Autofoco do telescópio – largura do limbo (px)":
+        ("Telescope autofocus – limb width (px)",
+         "Autofocus du télescope – largeur du limbe (px)",
+         "Autofocus del telescopio – larghezza del lembo (px)"),
+    "posição do focalizador (passos)":
+        ("focuser position (steps)",
+         "position du focuser (pas)",
+         "posizione del focheggiatore (passi)"),
+    "pixels a partir da borda":
+        ("pixels from the edge",
+         "pixels à partir du bord",
+         "pixel dal bordo"),
     "FITS truncado":
         ("Truncated FITS file",
          "Fichier FITS tronqué",
@@ -69,10 +193,10 @@ TR = {
         ("Fine lines: %.2f px (theoretical limit %.2f px).",
          "Raies fines : %.2f px (limite théorique %.2f px).",
          "Righe sottili: %.2f px (limite teorico %.2f px)."),
-    "Linhas finas não encontradas: o foco da câmera está muito longe. Gire o foco da câmera (125 mm) até aparecerem linhas escuras finas.":
-        ("Fine lines not found: the camera focus is far off. Turn the camera lens focus (125 mm) until thin dark lines appear.",
-         "Raies fines introuvables : la mise au point de la caméra est très loin. Tournez la mise au point de l'objectif caméra (125 mm) jusqu'à voir des raies sombres et fines.",
-         "Righe sottili non trovate: il fuoco della camera è molto lontano. Ruota il fuoco dell'obiettivo della camera (125 mm) finché compaiono righe scure sottili."),
+    "Linhas finas não encontradas: o foco da câmera está muito longe. Gire o foco da câmera até aparecerem linhas escuras finas.":
+        ("Fine lines not found: the camera focus is far off. Turn the camera lens focus until thin dark lines appear.",
+         "Raies fines introuvables : la mise au point de la caméra est très loin. Tournez la mise au point de l'objectif caméra jusqu'à voir des raies sombres et fines.",
+         "Righe sottili non trovate: il fuoco della camera è molto lontano. Ruota il fuoco dell'obiettivo della camera finché compaiono righe scure sottili."),
     "direita":
         ("right",
          "droite",
@@ -85,22 +209,22 @@ TR = {
         ("Lines thin at one end of the slit and wide on the %s → camera/lens TILTED relative to the spectrum.",
          "Raies fines à une extrémité de la fente et larges à %s → caméra/objectif INCLINÉ par rapport au spectre.",
          "Righe sottili a un'estremità della fenditura e larghe a %s → camera/obiettivo INCLINATO rispetto allo spettro."),
-    "Linhas E poeira borradas → ajuste o FOCO DA CÂMERA (125 mm).":
-        ("Lines AND dust blurred → adjust the CAMERA LENS FOCUS (125 mm).",
-         "Raies ET poussières floues → réglez la MISE AU POINT DE LA CAMÉRA (125 mm).",
-         "Righe E polvere sfocate → regola il FUOCO DELLA CAMERA (125 mm)."),
+    "Linhas E poeira borradas → ajuste o FOCO DA CÂMERA.":
+        ("Lines AND dust blurred → adjust the CAMERA LENS FOCUS.",
+         "Raies ET poussières floues → réglez la MISE AU POINT DE LA CAMÉRA.",
+         "Righe E polvere sfocate → regola il FUOCO DELLA CAMERA."),
     "Linhas borradas, poeira nítida → foco da câmera no foco 'sagital'. Faça a varredura do foco da câmera: se os mínimos não coincidirem, é o COLIMADOR.":
         ("Lines blurred, dust sharp → camera at the 'sagittal' focus. Sweep the camera lens focus: if the minima do not coincide, it is the COLLIMATOR.",
          "Raies floues, poussières nettes → caméra au foyer « sagittal ». Balayez la mise au point de la caméra : si les minimums ne coïncident pas, c'est le COLLIMATEUR.",
          "Righe sfocate, polvere nitida → camera sul fuoco 'sagittale'. Fai scorrere il fuoco della camera: se i minimi non coincidono, è il COLLIMATORE."),
-    "Linhas nítidas, poeira borrada → ASTIGMATISMO: a fenda não está no foco da lente colimadora (80 mm). Ajuste o COLIMADOR.":
-        ("Lines sharp, dust blurred → ASTIGMATISM: the slit is not at the focus of the collimator lens (80 mm). Adjust the COLLIMATOR.",
-         "Raies nettes, poussières floues → ASTIGMATISME : la fente n'est pas au foyer du collimateur (80 mm). Réglez le COLLIMATEUR.",
-         "Righe nitide, polvere sfocata → ASTIGMATISMO: la fenditura non è nel fuoco del collimatore (80 mm). Regola il COLLIMATORE."),
-    "Linhas espectrais borradas → ajuste o FOCO DA CÂMERA (125 mm).":
-        ("Spectral lines blurred → adjust the CAMERA LENS FOCUS (125 mm).",
-         "Raies spectrales floues → réglez la MISE AU POINT DE LA CAMÉRA (125 mm).",
-         "Righe spettrali sfocate → regola il FUOCO DELLA CAMERA (125 mm)."),
+    "Linhas nítidas, poeira borrada → ASTIGMATISMO: a fenda não está no foco da lente colimadora. Ajuste o COLIMADOR.":
+        ("Lines sharp, dust blurred → ASTIGMATISM: the slit is not at the focus of the collimator lens. Adjust the COLLIMATOR.",
+         "Raies nettes, poussières floues → ASTIGMATISME : la fente n'est pas au foyer du collimateur. Réglez le COLLIMATEUR.",
+         "Righe nitide, polvere sfocata → ASTIGMATISMO: la fenditura non è nel fuoco del collimatore. Regola il COLLIMATORE."),
+    "Linhas espectrais borradas → ajuste o FOCO DA CÂMERA.":
+        ("Spectral lines blurred → adjust the CAMERA LENS FOCUS.",
+         "Raies spectrales floues → réglez la MISE AU POINT DE LA CAMÉRA.",
+         "Righe spettrali sfocate → regola il FUOCO DELLA CAMERA."),
     "Espectrógrafo nítido, limbo borrado → ajuste o FOCO DO TELESCÓPIO (a turbulência também alarga o limbo).":
         ("Spectrograph sharp, limb blurred → adjust the TELESCOPE FOCUS (seeing also widens the limb).",
          "Spectrographe net, limbe flou → réglez la MISE AU POINT DU TÉLESCOPE (la turbulence élargit aussi le limbe).",
@@ -113,10 +237,10 @@ TR = {
         ("Sweep: minima of the lines and of the dust coincide → collimator OK.",
          "Balayage : les minimums des raies et des poussières coïncident → collimateur OK.",
          "Scorrimento: i minimi delle righe e della polvere coincidono → collimatore OK."),
-    "Sem riscos de poeira na fenda: avalie o colimador pelo limbo (varredura do foco da câmera, compare os mínimos).":
-        ("No dust lines on the slit: evaluate the collimator with the limb (sweep the camera lens focus, compare the minima).",
-         "Pas de traces de poussière sur la fente : évaluez le collimateur avec le limbe (balayez la mise au point de la caméra, comparez les minimums).",
-         "Nessuna traccia di polvere sulla fenditura: valuta il collimatore con il lembo (fai scorrere il fuoco della camera, confronta i minimi)."),
+    "Sem riscos de poeira na fenda: não é possível avaliar o colimador. Se ele já estava ajustado, não mexa nele.":
+        ("No dust lines on the slit: the collimator cannot be checked. If it was already adjusted, leave it as it is.",
+         "Pas de traces de poussière sur la fente : le collimateur ne peut pas être vérifié. S'il était déjà réglé, n'y touchez pas.",
+         "Nessuna traccia di polvere sulla fenditura: il collimatore non può essere verificato. Se era già regolato, non toccarlo."),
     "Tudo próximo do melhor foco ✓":
         ("Everything close to the best focus ✓",
          "Tout est proche de la meilleure mise au point ✓",
@@ -129,14 +253,14 @@ TR = {
         ("Slit line faint (peak %.0f%% of full scale): increase exposure or gain.",
          "Image de la fente faible (maximum à %.0f%% de l'échelle) : augmentez l'exposition ou le gain.",
          "Immagine della fenditura debole (picco al %.0f%% della scala): aumenta l'esposizione o il guadagno."),
-    "Linha da fenda grossa (%.1f px; esperado ≈ %.1f px): gire o foco da câmera (125 mm).":
-        ("Slit line thick (%.1f px; expected ≈ %.1f px): turn the camera lens focus (125 mm).",
-         "Image de la fente épaisse (%.1f px ; attendu ≈ %.1f px) : tournez la mise au point de la caméra (125 mm).",
-         "Immagine della fenditura spessa (%.1f px; atteso ≈ %.1f px): ruota il fuoco della camera (125 mm)."),
-    "Linha da fenda fina, mas entalhes borrados → ASTIGMATISMO: ajuste o COLIMADOR (distância fenda–lente de 80 mm).":
-        ("Slit line thin, but dust notches blurred → ASTIGMATISM: adjust the COLLIMATOR (slit to 80 mm lens distance).",
-         "Image de la fente fine, mais encoches floues → ASTIGMATISME : réglez le COLLIMATEUR (distance fente–lentille de 80 mm).",
-         "Immagine della fenditura sottile, ma tacche sfocate → ASTIGMATISMO: regola il COLLIMATORE (distanza fenditura–lente da 80 mm)."),
+    "Linha da fenda grossa (%.1f px; esperado ≈ %.1f px): gire o foco da câmera.":
+        ("Slit line thick (%.1f px; expected ≈ %.1f px): turn the camera lens focus.",
+         "Image de la fente épaisse (%.1f px ; attendu ≈ %.1f px) : tournez la mise au point de la caméra.",
+         "Immagine della fenditura spessa (%.1f px; atteso ≈ %.1f px): ruota il fuoco della camera."),
+    "Linha da fenda fina, mas entalhes borrados → ASTIGMATISMO: ajuste o COLIMADOR.":
+        ("Slit line thin, but dust notches blurred → ASTIGMATISM: adjust the COLLIMATOR.",
+         "Image de la fente fine, mais encoches floues → ASTIGMATISME : réglez le COLLIMATEUR.",
+         "Immagine della fenditura sottile, ma tacche sfocate → ASTIGMATISMO: regola il COLLIMATORE."),
     "Espessura da linha cresce de um extremo ao outro → câmera INCLINADA.":
         ("Line thickness grows from one end to the other → camera TILTED.",
          "L'épaisseur de la ligne augmente d'une extrémité à l'autre → caméra INCLINÉE.",
@@ -237,10 +361,10 @@ TR = {
         ("Stopped. Keep SharpCap in live view with the Sun stationary on the slit.",
          "Arrêté. Laissez SharpCap en vue directe, avec le Soleil immobile sur la fente.",
          "Fermo. Lascia SharpCap in visione dal vivo con il Sole fermo sulla fenditura."),
-    "COMO USAR\n1. Sol parado na fenda (acompanhamento ligado), Hα no centro da ROI, sem saturar.\n2. ▶ Iniciar. O script captura um quadro a cada intervalo (formato FITS temporário; o formato de saída original do SharpCap é restaurado ao parar).\n3. Zerar → gire DEVAGAR o foco da câmera (125 mm) atravessando o melhor ponto. Os mínimos das curvas em V mostram o melhor foco.\n4. Se os mínimos das linhas (azul) e da poeira (laranja) não coincidirem: ajuste o colimador (distância fenda–lente 80 mm) e repita.\n5. Mova o Sol em DEC até o limbo cruzar o MEIO da fenda. Zerar → gire o foco do telescópio e procure o mínimo do limbo (vermelho).\n6. ■ Parar, feche esta janela e rode o script de varredura.\nORDEM 0: botão Modo → rede como espelho, fenda vira linha clara; mede espessura (câmera) e entalhes (colimador). Ajuste final sempre na Hα.":
-        ("HOW TO USE\n1. Sun stationary on the slit (tracking on), Hα in the center of the ROI, not saturated.\n2. ▶ Start. The script captures one frame per interval (temporary FITS format; the original SharpCap output format is restored when you stop).\n3. Reset history → SLOWLY turn the camera lens focus (125 mm), passing through the best point. The minima of the V-curves show the best focus.\n4. If the minima of the lines (blue) and of the dust (orange) do not coincide: adjust the collimator (slit to 80 mm lens distance) and repeat.\n5. Move the Sun in DEC until the limb crosses the MIDDLE of the slit. Reset history → turn the telescope focus and look for the minimum of the limb (red).\n6. ■ Stop, close this window and run the scanning script.\nORDER 0: Mode button → grating as a mirror, the slit becomes a bright line; it measures the thickness (camera) and the dust notches (collimator). Always make the final adjustment in Hα.",
-         "MODE D'EMPLOI\n1. Soleil immobile sur la fente (suivi activé), Hα au centre de la ROI, sans saturation.\n2. ▶ Démarrer. Le script capture une image à chaque intervalle (format FITS temporaire ; le format de sortie d'origine de SharpCap est rétabli à l'arrêt).\n3. Remettre à zéro → tournez LENTEMENT la mise au point de la caméra (125 mm) en passant par le meilleur point. Les minimums des courbes en V indiquent la meilleure mise au point.\n4. Si les minimums des raies (bleu) et des poussières (orange) ne coïncident pas : réglez le collimateur (distance fente–lentille de 80 mm) et recommencez.\n5. Déplacez le Soleil en DEC jusqu'à ce que le limbe traverse le MILIEU de la fente. Remettre à zéro → tournez la mise au point du télescope et cherchez le minimum du limbe (rouge).\n6. ■ Arrêter, fermez cette fenêtre et lancez le script de balayage.\nORDRE 0 : bouton Mode → réseau en miroir, la fente devient une ligne claire ; mesure l'épaisseur (caméra) et les encoches de poussière (collimateur). Réglage final toujours en Hα.",
-         "COME SI USA\n1. Sole fermo sulla fenditura (inseguimento attivo), Hα al centro della ROI, senza saturazione.\n2. ▶ Avvia. Lo script cattura un fotogramma a ogni intervallo (formato FITS temporaneo; il formato di uscita originale di SharpCap viene ripristinato quando fermi).\n3. Azzera storico → ruota LENTAMENTE il fuoco della camera (125 mm) passando per il punto migliore. I minimi delle curve a V indicano il fuoco migliore.\n4. Se i minimi delle righe (blu) e della polvere (arancione) non coincidono: regola il collimatore (distanza fenditura–lente da 80 mm) e ripeti.\n5. Sposta il Sole in DEC finché il lembo attraversa il CENTRO della fenditura. Azzera storico → ruota il fuoco del telescopio e cerca il minimo del lembo (rosso).\n6. ■ Ferma, chiudi questa finestra e avvia lo script di scansione.\nORDINE 0: pulsante Modo → reticolo come specchio, la fenditura diventa una linea chiara; misura lo spessore (camera) e le tacche di polvere (collimatore). Regolazione finale sempre in Hα."),
+    "COMO USAR\n1. Sol parado na fenda (acompanhamento ligado), Hα no centro da ROI. Use uma ROI mais alta que a da captura (cerca de 240 linhas em bin 1), para incluir linhas finas, e exposição menor, para não saturar.\n2. Confira as distâncias focais do colimador, da lente da câmera e do telescópio.\n3. ▶ Iniciar. O formato de saída original do SharpCap é restaurado ao parar.\n4. Zerar → gire DEVAGAR o foco da câmera, passando pelo melhor ponto: o mínimo da curva azul é o foco.\n5. Se os mínimos das linhas (azul) e da poeira (laranja) não coincidirem, ajuste o colimador e repita. Sem poeira visível na fenda, o colimador não pode ser avaliado.\n6. Telescópio: mova o Sol ao longo da fenda até uma borda ficar perto do meio do quadro. À mão: Zerar → gire o foco e procure o mínimo do limbo (vermelho).\n   Com motor: ■ Parar → ▶ Autofoco do telescópio. Ele pede confirmação, varre Pontos × Passo em torno da posição atual e para no limbo mais nítido. ■ Parar interrompe.\n7. ■ Parar, feche esta janela e rode o script de varredura.\nORDEM 0: botão Modo → rede como espelho; mede a espessura da fenda (câmera) e os entalhes de poeira (colimador). Ajuste final sempre na Hα.":
+        ("HOW TO USE\n1. Sun stationary on the slit (tracking on), Hα in the center of the ROI. Use a taller ROI than for imaging (about 240 rows at bin 1), to include fine lines, and a shorter exposure, to avoid saturation.\n2. Check the focal lengths of the collimator, camera lens and telescope.\n3. ▶ Start. The original SharpCap output format is restored when you stop.\n4. Reset history → SLOWLY turn the camera lens focus, passing through the best point: the minimum of the blue curve is the focus.\n5. If the minima of the lines (blue) and of the dust (orange) do not coincide, adjust the collimator and repeat. With no visible dust on the slit, the collimator cannot be checked.\n6. Telescope: move the Sun along the slit until one edge is near the middle of the frame. By hand: Reset history → turn the focus and look for the minimum of the limb (red).\n   With a motor: ■ Stop → ▶ Telescope autofocus. It asks for confirmation, sweeps Points × Step around the current position and stops at the sharpest limb. ■ Stop interrupts it.\n7. ■ Stop, close this window and run the scanning script.\nORDER 0: Mode button → grating as a mirror; it measures the slit thickness (camera) and the dust notches (collimator). Always make the final adjustment in Hα.",
+         "MODE D'EMPLOI\n1. Soleil immobile sur la fente (suivi activé), Hα au centre de la ROI. Utilisez une ROI plus haute que pour l'imagerie (environ 240 lignes en bin 1), pour inclure des raies fines, et une pose plus courte, pour ne pas saturer.\n2. Vérifiez les focales du collimateur, de l'objectif caméra et du télescope.\n3. ▶ Démarrer. Le format de sortie d'origine de SharpCap est rétabli à l'arrêt.\n4. Remettre à zéro → tournez LENTEMENT la mise au point de la caméra en passant par le meilleur point : le minimum de la courbe bleue est le foyer.\n5. Si les minimums des raies (bleu) et des poussières (orange) ne coïncident pas, réglez le collimateur et recommencez. Sans poussière visible sur la fente, le collimateur ne peut pas être vérifié.\n6. Télescope : déplacez le Soleil le long de la fente jusqu'à ce qu'un bord soit près du milieu de l'image. À la main : Remettre à zéro → tournez la mise au point et cherchez le minimum du limbe (rouge).\n   Avec un moteur : ■ Arrêter → ▶ Autofocus du télescope. Il demande confirmation, balaie Points × Pas autour de la position actuelle et s'arrête au limbe le plus net. ■ Arrêter l'interrompt.\n7. ■ Arrêter, fermez cette fenêtre et lancez le script de balayage.\nORDRE 0 : bouton Mode → réseau en miroir ; mesure l'épaisseur de la fente (caméra) et les encoches de poussière (collimateur). Réglage final toujours en Hα.",
+         "COME SI USA\n1. Sole fermo sulla fenditura (inseguimento attivo), Hα al centro della ROI. Usa una ROI più alta di quella per le riprese (circa 240 righe in bin 1), per includere righe sottili, e una posa più breve, per non saturare.\n2. Controlla le focali del collimatore, dell'obiettivo della camera e del telescopio.\n3. ▶ Avvia. Il formato di uscita originale di SharpCap viene ripristinato quando fermi.\n4. Azzera storico → ruota LENTAMENTE il fuoco della camera passando per il punto migliore: il minimo della curva blu è il fuoco.\n5. Se i minimi delle righe (blu) e della polvere (arancione) non coincidono, regola il collimatore e ripeti. Senza polvere visibile sulla fenditura, il collimatore non può essere verificato.\n6. Telescopio: sposta il Sole lungo la fenditura finché un bordo è vicino al centro del fotogramma. A mano: Azzera storico → ruota il fuoco e cerca il minimo del lembo (rosso).\n   Con un motore: ■ Ferma → ▶ Autofocus del telescopio. Chiede conferma, esplora Punti × Passo intorno alla posizione attuale e si ferma sul lembo più nitido. ■ Ferma lo interrompe.\n7. ■ Ferma, chiudi questa finestra e avvia lo script di scansione.\nORDINE 0: pulsante Modo → reticolo come specchio; misura lo spessore della fenditura (camera) e le tacche di polvere (collimatore). Regolazione finale sempre in Hα."),
     "Valor numérico inválido nos parâmetros.":
         ("Invalid number in the parameters.",
          "Valeur numérique invalide dans les paramètres.",
@@ -773,6 +897,70 @@ def optics(cfg):
                 seeing_px=cfg["seeing_arcsec"] / scale)
 
 
+# ---------------------------------------------------------------- borda do Sol
+def limb_edge(S):
+    """Sharpest edge of the Sun along the slit, searched only between 32% and 78% of the frame width (the ends of
+    the slit are vignetted). Returns dict(x, w, fwhm) or None."""
+    nx = len(S)
+    Sg = gsmooth(medfilt(S, 11), 1.0)            # mediana remove riscos de poeira
+    lo, hi2 = max(1, int(0.32 * nx)), min(nx - 1, int(0.78 * nx))
+    if hi2 - lo <= 20:
+        return None
+    g = [0.5 * (Sg[j + 1] - Sg[j - 1]) for j in range(lo, hi2)]
+    k = max(range(len(g)), key=lambda j: abs(g[j]))
+    sgn = 1 if g[k] > 0 else -1                   # +1: escuro à esquerda
+    smax = abs(g[k])
+    k += lo
+    i_out = median([Sg[min(max(k - sgn * d, 0), nx - 1)] for d in range(90, 150)])
+    i_in = median([Sg[min(max(k + sgn * d, 0), nx - 1)] for d in range(90, 150)])
+    if not (smax > 0 and i_out < 0.6 * i_in):     # tolera névoa (luz espalhada até 60%)
+        return None
+    w = 2 * (Sg[k] - i_out) / smax
+    if not 0 < w / 1.0645 < 80:
+        return None
+    return dict(x=k, w=w, fwhm=math.sqrt(max((w / 1.0645) ** 2 - 2.3548 ** 2, 0.25)))
+
+
+def quick_limb(rows, maxval):
+    """Limb width in one frame, from the continuum rows only (used by the autofocus).
+    Returns (width in px or NaN, saturated fraction, peak)."""
+    if len(rows) > len(rows[0]):
+        rows = [list(c) for c in zip(*rows)]
+    n = len(rows[0])
+    a, b = n // 4, 3 * n // 4
+    lev = [sum(r[a:b]) for r in rows]
+    lim = percentile(lev, 50)
+    sel = [r for r, v in zip(rows, lev) if v >= lim]
+    S = [sum(v) / float(len(sel)) for v in zip(*sel)]
+    smp = [v for r in rows[::3] for v in r[::2]]
+    sat = sum(1 for v in smp if v >= 0.985 * maxval) / float(len(smp))
+    L = limb_edge(S)
+    return (L["fwhm"] if L else NAN), sat, percentile(smp[::5], 99.9)
+
+
+def autofocus_result(pos, wid):
+    """Best focuser position from the sweep. Returns (kind, position):
+    'ok'   minimum inside the range;  'edge' best point at one end (repeat from there);
+    'flat' the width hardly changes;  'lost' too few points with a visible limb."""
+    pts = [(float(p), w) for p, w in zip(pos, wid) if isfin(w)]
+    if len(pts) < max(6, int(0.6 * len(pos))):
+        return "lost", None
+    ps, ws = [p for p, _w in pts], [w for _p, w in pts]
+    sm = gsmooth(ws, 0.7)
+    i = min(range(len(sm)), key=lambda k: sm[k])
+    if max(sm) < 1.25 * min(sm):
+        return "flat", None
+    if i < 2 or i > len(sm) - 3:
+        return "edge", ps[i]
+    p0, st = ps[i], max(1.0, abs(ps[-1] - ps[0]) / (len(ps) - 1))
+    v = vfit([(p - p0) / st for p in ps], ws)
+    if v is not None and abs(v[2]) <= 2.0:        # the fit must agree with the lowest points
+        return "ok", p0 + v[2] * st
+    c = polyfit2([-1.0, 0.0, 1.0], [sm[i - 1], sm[i], sm[i + 1]])
+    d = -c[1] / (2 * c[2]) if c is not None and c[2] > 0 else 0.0
+    return "ok", p0 + max(-1.0, min(1.0, d)) * st
+
+
 # ---------------------------------------------------------------- análise de um quadro
 class Analyzer(object):
     def __init__(self, cfg):
@@ -781,11 +969,13 @@ class Analyzer(object):
         self.history = []
         self.t0 = None
         self.best = None
+        self.best_limb = None
 
     def reset(self):
         self.history = []
         self.t0 = None
         self.best = None
+        self.best_limb = None
 
     def measure(self, rows, maxval, t):
         o = optics(self.cfg)
@@ -955,37 +1145,19 @@ class Analyzer(object):
         # --- borda do limbo
         # Procurada só na região central do sensor (32%–78% da largura), para não confundir
         # com a vinheta das pontas da fenda. Para focar o telescópio, ponha o limbo no meio.
-        Sg = gsmooth(medfilt(S, 11), 1.0)            # mediana remove riscos de poeira
-        g = [0.0] * nx
-        for j in range(1, nx - 1):
-            g[j] = 0.5 * (Sg[j + 1] - Sg[j - 1])
-        limbs = []
-        # região central do sensor, onde a fenda é iluminada por igual (sem vinheta)
-        lo, hi2 = int(0.32 * nx), int(0.78 * nx)
-        if hi2 - lo > 20:
-            if True:
-                k = max(range(lo, hi2), key=lambda j: abs(g[j]))
-                sgn = 1 if g[k] > 0 else -1               # +1: escuro à esquerda
-                smax = abs(g[k])
-                outv = [Sg[min(max(k - sgn * d, 0), nx - 1)] for d in range(90, 150)]
-                inv = [Sg[min(max(k + sgn * d, 0), nx - 1)] for d in range(90, 150)]
-                i_out, i_in = median(outv), median(inv)
-                if smax > 0 and i_out < 0.6 * i_in:      # tolera névoa (luz espalhada até 60%)
-                    w = 2 * (Sg[k] - i_out) / smax
-                    if 0 < w / 1.0645 < 80:
-                        limbs.append(dict(x=k, w=w))
+        L0 = limb_edge(S)
+        limbs = [L0] if L0 else []
         m["limbs"] = limbs
-        if limbs:
-            fw = sum(L["w"] for L in limbs) / len(limbs) / 1.0645
-            m["limb_fwhm"] = math.sqrt(max(fw ** 2 - 2.3548 ** 2, 0.25))
-        else:
-            m["limb_fwhm"] = NAN
+        m["limb_fwhm"] = limbs[0]["fwhm"] if limbs else NAN
 
         m["ok"] = True
         if self.t0 is None:
             self.t0 = t
         self.history.append(dict(t=t - self.t0, line=m["line_fwhm"], dust=m["dust_fwhm"],
                                  limb=m["limb_fwhm"]))
+        if isfin(m["limb_fwhm"]) and (self.best_limb is None or m["limb_fwhm"] < self.best_limb["fwhm"]):
+            norm = median(S[x0:x1]) or 1.0
+            self.best_limb = dict(fwhm=m["limb_fwhm"], x=limbs[0]["x"], spatial=[v / norm for v in S])
         if isfin(m["line_fwhm"]) and (self.best is None or m["line_fwhm"] <= self.best["line_fwhm"]):
             norm = median(S[x0:x1]) or 1.0
             self.best = dict(line_fwhm=m["line_fwhm"], rel=list(rel), spatial=[v / norm for v in S])
@@ -1178,7 +1350,7 @@ def diagnose(m, an):
     ry = float("inf")
     if not isfin(L):
         out.append(("erro", tr("Linhas finas não encontradas: o foco da câmera está muito longe. "
-                            "Gire o foco da câmera (125 mm) até aparecerem linhas escuras finas.")))
+                            "Gire o foco da câmera até aparecerem linhas escuras finas.")))
     else:
         Lb = an.best_seen("line")
         ref = max(floor, Lb) if (nh >= 6 and isfin(Lb)) else 1.4 * floor
@@ -1200,7 +1372,7 @@ def diagnose(m, an):
         sl *= (len(m["seg"]) - 1)
         tilt = sl / (sum(seg) / len(seg))
     msgs = []
-    if (isfin(tilt) and abs(tilt) > 0.2 and max(seg) - min(seg) > 0.8 and min(seg) < 2.0 * floor
+    if (isfin(tilt) and m["sat"] <= 0.02 and abs(tilt) > 0.2 and max(seg) - min(seg) > 0.8 and min(seg) < 2.0 * floor
             and min(seg) > 0.8 * floor):
         lado = tr("direita") if tilt > 0 else tr("esquerda")
         msgs.append(("aviso", tr("Linhas finas num extremo da fenda e largas à %s → câmera/objetiva "
@@ -1208,16 +1380,16 @@ def diagnose(m, an):
     if isfin(L):
         if isfin(rx):
             if ry > 1.4 and rx > 1.3:
-                msgs.append(("aviso", tr("Linhas E poeira borradas → ajuste o FOCO DA CÂMERA (125 mm).")))
+                msgs.append(("aviso", tr("Linhas E poeira borradas → ajuste o FOCO DA CÂMERA.")))
             elif ry > 1.4 and rx <= 1.15:
                 msgs.append(("aviso", tr("Linhas borradas, poeira nítida → foco da câmera no foco 'sagital'. "
                                       "Faça a varredura do foco da câmera: se os mínimos não coincidirem, "
                                       "é o COLIMADOR.")))
             elif ry <= 1.25 and rx > 1.3:
                 msgs.append(("aviso", tr("Linhas nítidas, poeira borrada → ASTIGMATISMO: a fenda não está "
-                                      "no foco da lente colimadora (80 mm). Ajuste o COLIMADOR.")))
+                                      "no foco da lente colimadora. Ajuste o COLIMADOR.")))
         elif ry > 1.4:
-            msgs.append(("aviso", tr("Linhas espectrais borradas → ajuste o FOCO DA CÂMERA (125 mm).")))
+            msgs.append(("aviso", tr("Linhas espectrais borradas → ajuste o FOCO DA CÂMERA.")))
     if isfin(et) and et > 3.0 and et > 0.5 * B and (not isfin(rx) or rx < 1.3) and ry < 1.4:
         msgs.append(("aviso", tr("Espectrógrafo nítido, limbo borrado → ajuste o FOCO DO TELESCÓPIO "
                               "(a turbulência também alarga o limbo).")))
@@ -1235,9 +1407,17 @@ def diagnose(m, an):
         else:
             msgs.append(("ok", tr("Varredura: mínimos das linhas e da poeira coincidem → colimador OK.")))
     if not isfin(D) and isfin(L):
-        msgs.append(("info", tr("Sem riscos de poeira na fenda: avalie o colimador pelo limbo "
-                             "(varredura do foco da câmera, compare os mínimos).")))
-    if not [1 for lvl, _ in msgs + out if lvl in ("aviso", "erro")]:
+        msgs.append(("info", tr("Sem riscos de poeira na fenda: não é possível avaliar o colimador. "
+                             "Se ele já estava ajustado, não mexa nele.")))
+    if not isfin(B):
+        msgs.append(("aviso", tr("Para focar o telescópio, traga a borda do Sol para perto do meio do quadro: "
+                             "agora não há borda para medir.")))
+    if len(m["lines"]) < 2:
+        msgs.append(("info", tr("Poucas linhas finas no quadro: use uma ROI mais alta (cerca de 240 linhas em bin 1).")))
+    if not isfin(B):                                  # never says that all is well without a measured solar edge
+        if isfin(L) and ry <= 1.25 and m["sat"] <= 0.002:
+            msgs.append(("info", tr("Linhas do espectro nítidas, mas o foco do TELESCÓPIO ainda não foi verificado.")))
+    elif not [1 for lvl, _ in msgs + out if lvl in ("aviso", "erro")]:
         msgs.append(("ok", tr("Tudo próximo do melhor foco ✓")))
     return out + msgs, ind
 
@@ -1259,10 +1439,10 @@ def diagnose_order0(m, an):
         ind["Espessura"] = (L, ref, L / ref)
         if L > 1.6 * ref and len(an.history) < 6:
             out.append(("aviso", tr("Linha da fenda grossa (%.1f px; esperado ≈ %.1f px): "
-                                 "gire o foco da câmera (125 mm).") % (L, ref)))
+                                 "gire o foco da câmera.") % (L, ref)))
     if isfin(L) and isfin(D) and L <= 1.3 * ref and D > 2.0 * max(2.5, an.best_seen("dust") if len(an.history) >= 6 else 2.5):
         out.append(("aviso", tr("Linha da fenda fina, mas entalhes borrados → ASTIGMATISMO: ajuste o "
-                             "COLIMADOR (distância fenda–lente de 80 mm).")))
+                             "COLIMADOR.")))
     seg = [x for x in m["seg"] if isfin(x)]
     if len(seg) >= 5:
         ks = [k for k, x in enumerate(m["seg"]) if isfin(x)]
@@ -1309,7 +1489,8 @@ import System
 from System import Action, Array
 from System.Threading import Thread, ThreadStart
 from System.Windows.Forms import (Form, Button, Label, TextBox, PictureBox, RichTextBox, BorderStyle,
-                                  FormStartPosition, MessageBox, AnchorStyles, ScrollBars, ComboBox, ComboBoxStyle, CloseReason)
+                                  FormStartPosition, MessageBox, MessageBoxButtons, DialogResult, AnchorStyles, ScrollBars,
+                                  ComboBox, ComboBoxStyle, CloseReason, CheckBox, FormWindowState)
 from System.Drawing import (Bitmap, Graphics, Pen, SolidBrush, Color, Font, FontStyle, Point, Size,
                             PointF, RectangleF, StringFormat, StringAlignment, Icon)
 from System.Drawing.Drawing2D import SmoothingMode, DashStyle
@@ -1331,6 +1512,39 @@ def load_language():
 
 
 load_language()
+
+SET_FILE = os.path.join(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData),
+                        "pySolex_Foccus_settings.txt")
+
+
+def load_settings():
+    """Values typed by the user in the last session (camera pixel and binning come from SharpCap)."""
+    cfg = dict(DEFAULTS)
+    try:
+        with open(SET_FILE) as fh:
+            for ln in fh.read().splitlines():
+                k, sep, v = ln.partition("=")
+                k = k.strip()
+                if sep and k in DEFAULTS:
+                    x = float(v)
+                    if x >= 0 and isfin(x):
+                        cfg[k] = int(x) if k in INT_KEYS else x
+    except Exception:
+        pass
+    return cfg
+
+
+def save_settings(cfg):
+    try:
+        with open(SET_FILE, "w") as fh:
+            fh.write("\n".join("%s=%r" % (k, cfg[k]) for k in sorted(DEFAULTS)))
+    except Exception:
+        pass
+
+
+class Stopped(Exception):
+    """The user clicked Stop (or closed the window) during a capture or a sweep."""
+
 
 TMP_FITS = os.path.join(System.IO.Path.GetTempPath(), "solex_foco_tmp.fits")
 
@@ -1442,6 +1656,9 @@ def draw_plot(g, x, y, w, h, title, series, xlim=None, ylim=None, xlabel="", vli
     g.ResetClip()
     # legenda
     ly = T + 4
+    nlab = len([1 for q in series if q[4]])
+    if nlab:                                              # white background: the legend may fall on the curves
+        g.FillRectangle(SolidBrush(Color.White), R - 153, ly - 1, 150, 13 * nlab + 3)
     for xs, ys, col, mode, lab in series:
         if lab:
             g.FillRectangle(SolidBrush(col), R - 150, ly + 5, 10, 3)
@@ -1476,13 +1693,14 @@ class SolexFocoForm(Form):
             self.fit = (min(1260, wa.Width - 16), min(820, wa.Height - 40))
         except Exception:
             self.fit = None
-        self.cfg = dict(DEFAULTS)
+        self.cfg = load_settings()
         self.an = Analyzer(self.cfg)
         self.running = False
         self.thread = None
         self.saved = {}
         self.last = None
         self.order0 = False
+        self.af = None            # last telescope autofocus: dict(pos, wid, best, start)
         self.closing = False      # window closed while a frame was being captured
         self.build()
         if self.fit is not None:
@@ -1499,7 +1717,7 @@ class SolexFocoForm(Form):
         self.Controls.Add(self.btn)
         self.regs = []            # (control, Portuguese text), for the language change
         b2 = Button(Text=tr("Zerar histórico"), Location=Point(108, 8), Size=Size(110, 28))
-        b2.Click += lambda s, e: (self.an.reset(), self.redraw())
+        b2.Click += self.clear_history
         self.Controls.Add(b2)
         self.regs.append((b2, "Zerar histórico"))
         b3 = Button(Text=tr("Re-escolher linhas"), Location=Point(223, 8), Size=Size(125, 28))
@@ -1524,7 +1742,30 @@ class SolexFocoForm(Form):
             self.Controls.Add(tb)
             self.boxes[key] = tb
             self.params.append((lb, tb, lab, w))
-        self.cmb_lang = ComboBox(Location=Point(1150, 38), Width=102, DropDownStyle=ComboBoxStyle.DropDownList)
+        # second row: spectroheliograph lenses and telescope autofocus
+        self.params2 = []
+        self.btn_af = Button(Location=Point(300, 40), Size=Size(190, 28))
+        self.btn_af.Click += self.start_autofocus
+        self.Controls.Add(self.btn_af)
+        self.regs.append((self.btn_af, "▶ Autofoco do telescópio"))
+        for lab, key, w in (("Colimador mm", "f_col", 44), ("Lente da câmera mm", "f_cam", 44), (None, None, 0),
+                            ("Passo", "af_step", 44), ("Pontos", "af_points", 30),
+                            ("Quadros/ponto", "af_frames", 28), ("Folga", "af_backlash", 44)):
+            if key is None:
+                self.params2.append((self.btn_af, None, None, 190))
+                continue
+            lb = Label(AutoSize=True)
+            self.Controls.Add(lb)
+            tb = TextBox(Text=str(self.cfg[key]), Width=w)
+            self.Controls.Add(tb)
+            self.boxes[key] = tb
+            self.params2.append((lb, tb, lab, w))
+        self.chk_open = CheckBox(AutoSize=False, Location=Point(916, 71), Size=Size(336, 21), Checked=bool(self.cfg["autoopen"]))
+        self.chk_open.CheckedChanged += self.on_autoopen
+        self.Controls.Add(self.chk_open)
+        self.chk_open.Anchor = AnchorStyles.Top | AnchorStyles.Right
+        self.regs.append((self.chk_open, "Abrir esta janela ao rodar o script"))
+        self.cmb_lang = ComboBox(Location=Point(1150, 42), Width=102, DropDownStyle=ComboBoxStyle.DropDownList)
         for _c, name in LANGS:
             self.cmb_lang.Items.Add(name)
         self.cmb_lang.SelectedIndex = [c for c, _n in LANGS].index(_LANG[0])
@@ -1532,13 +1773,13 @@ class SolexFocoForm(Form):
         self.cmb_lang.SelectedIndexChanged += self.on_language
         self.Controls.Add(self.cmb_lang)
         self.status = Label(Text=tr("Parado. Deixe o SharpCap em visualização ao vivo com o Sol parado na fenda."),
-                            Location=Point(8, 42), Size=Size(1130, 18), ForeColor=Color.DimGray)
+                            Location=Point(8, 73), Size=Size(900, 18), ForeColor=Color.DimGray)
         self.Controls.Add(self.status)
-        self.pic = PictureBox(Location=Point(8, 64), Size=Size(900, 748), BorderStyle=BorderStyle.FixedSingle,
+        self.pic = PictureBox(Location=Point(8, 94), Size=Size(900, 718), BorderStyle=BorderStyle.FixedSingle,
                               BackColor=Color.White)
         self.pic.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
         self.Controls.Add(self.pic)
-        self.diag = RichTextBox(Location=Point(916, 64), Size=Size(336, 250), ReadOnly=True,
+        self.diag = RichTextBox(Location=Point(916, 94), Size=Size(336, 220), ReadOnly=True,
                                 BackColor=Color.FromArgb(250, 250, 250), Font=Font("Segoe UI", 10),
                                 BorderStyle=BorderStyle.FixedSingle)
         self.diag.Anchor = AnchorStyles.Top | AnchorStyles.Right
@@ -1568,7 +1809,28 @@ class SolexFocoForm(Form):
             x += lb.PreferredWidth + 2
             tb.Location = Point(x, 10)
             x += w + 10
+        x = 8
+        for lb, tb, key, w in self.params2:
+            if tb is None:                              # the autofocus button
+                lb.Location = Point(x + 6, 40)
+                x += w + 18
+                continue
+            lb.Text = tr(key)
+            lb.Location = Point(x, 46)
+            x += lb.PreferredWidth + 2
+            tb.Location = Point(x, 42)
+            x += w + 10
         self.hlp.Text = tr(HELP_PT).replace("\n", "\r\n")
+
+    def on_autoopen(self, s, e):
+        self.cfg["autoopen"] = 1 if self.chk_open.Checked else 0
+        save_settings(self.cfg)
+
+    def clear_history(self, s, e):
+        self.an.reset()
+        if not self.running:
+            self.af = None
+        self.redraw()
 
     def on_language(self, s, e):
         _LANG[0] = LANGS[int(self.cmb_lang.SelectedIndex)][0]
@@ -1629,9 +1891,14 @@ class SolexFocoForm(Form):
 
     def apply_params(self):
         try:
+            new = {}
             for key, tb in self.boxes.items():
                 v = float(tb.Text.strip().replace(",", "."))
-                self.cfg[key] = int(v) if key in ("binning", "avg_frames") else v
+                if v < 0 or (v == 0 and key not in ("af_backlash", "interval_s", "seeing_arcsec")) or not isfin(v):
+                    raise ValueError(key)
+                new[key] = int(v) if key in INT_KEYS else v
+            self.cfg.update(new)
+            save_settings(self.cfg)
             return True
         except Exception:
             MessageBox.Show(tr("Valor numérico inválido nos parâmetros."), "pySolex-Foccus")
@@ -1672,30 +1939,52 @@ class SolexFocoForm(Form):
         if cam is None:
             raise Exception(tr("Nenhuma câmera aberta no SharpCap."))
         ctl = cam.Controls.OutputFormat
-        self.saved["fmt"] = ctl.Value
+        if "fmt" not in self.saved:                   # keeps the original if a restore failed before
+            self.saved["fmt"] = ctl.Value
         fits = [v for v in ctl.AvailableValues if "fit" in str(v).lower()]
         if not fits:
             raise Exception(tr("O SharpCap não oferece saída FITS para esta câmera."))
         ctl.Value = fits[0]
         try:
-            self.saved["cs"] = SharpCap.Settings.CreateCameraSettingsFile
+            if "cs" not in self.saved:
+                self.saved["cs"] = SharpCap.Settings.CreateCameraSettingsFile
             SharpCap.Settings.CreateCameraSettingsFile = False
         except Exception:
             pass
 
     def restore_capture(self):
-        try:
-            if "fmt" in self.saved:
-                SharpCap.SelectedCamera.Controls.OutputFormat.Value = self.saved.pop("fmt")
-        except Exception:
-            pass
+        """Puts the SharpCap output format back. The original value is forgotten only after it was really restored."""
+        ok = True
+        if "fmt" in self.saved:
+            ok = False
+            for k in range(4):
+                try:
+                    ctl = SharpCap.SelectedCamera.Controls.OutputFormat
+                    ctl.Value = self.saved["fmt"]
+                    if str(ctl.Value) == str(self.saved["fmt"]):
+                        ok = True
+                        break
+                except Exception:
+                    if SharpCap.SelectedCamera is None:     # camera closed: nothing to restore
+                        ok = True
+                        break
+                time.sleep(0.25)
+            if ok:
+                self.saved.pop("fmt")
         try:
             if "cs" in self.saved:
-                SharpCap.Settings.CreateCameraSettingsFile = self.saved.pop("cs")
+                SharpCap.Settings.CreateCameraSettingsFile = self.saved["cs"]
+                self.saved.pop("cs")
         except Exception:
             pass
+        return ok
+
+    def check_stop(self):
+        if not self.running:
+            raise Stopped()
 
     def grab_one(self):
+        self.check_stop()
         if os.path.exists(TMP_FITS):
             os.remove(TMP_FITS)
         SharpCap.SelectedCamera.CaptureSingleFrameTo(TMP_FITS)
@@ -1707,6 +1996,7 @@ class SolexFocoForm(Form):
                 if sz > 2880 and sz == last:
                     break
                 last = sz
+            self.check_stop()
             if time.time() - t0 > 10:
                 raise Exception(tr("O SharpCap não gravou o quadro (a visualização ao vivo está ativa?)"))
             time.sleep(0.05)
@@ -1736,6 +2026,8 @@ class SolexFocoForm(Form):
         return False
 
     def worker(self):
+        errors = 0
+        note = None
         while self.running:
             t_start = time.time()
             try:
@@ -1746,47 +2038,74 @@ class SolexFocoForm(Form):
                 else:
                     m = self.an.measure(rows, mv, time.time())
                     msgs, ind = diagnose(m, self.an)
+                errors = 0
                 self.post(lambda m=m, msgs=msgs, ind=ind: self.show(m, msgs, ind))
+            except Stopped:
+                break
             except Exception as ex:
                 err = str(ex)
+                errors += 1
+                if errors >= 5:                          # does not insist forever (live view closed, etc.)
+                    note = ("erro", tr("Erro: ") + err)
+                    break
                 self.post(lambda err=err: self.set_status(tr("Erro: ") + err))
                 time.sleep(1.0)
             dt = float(self.cfg["interval_s"]) - (time.time() - t_start)
             while dt > 0 and self.running:               # short steps: Stop answers at once
                 time.sleep(min(dt, 0.1))
                 dt -= 0.1
-        if not self.post(self.stopped):
+        self.running = False
+        if not self.post(lambda: self.stopped(note)):
             self.restore_capture()
 
-    def toggle(self, s, e):
-        if self.running:
-            self.running = False
-            self.btn.Enabled = False
-            self.set_status(tr("Parando…"))
-            return
-        if not self.apply_params():
-            return
+    def begin(self, target, text):
+        """Common start of the live measurement and of the autofocus."""
         try:
             self.prepare_capture()
         except Exception as ex:
             self.restore_capture()
             MessageBox.Show(str(ex), "pySolex-Foccus")
-            return
+            return False
         self.running = True
         self.btn.Text = tr("■ Parar")
-        self.set_status(tr("Capturando…"))
-        self.thread = Thread(ThreadStart(self.worker))
+        self.btn_af.Enabled = False
+        self.btn_mode.Enabled = False
+        self.set_status(text)
+        self.thread = Thread(ThreadStart(target))
         self.thread.IsBackground = True
         self.thread.Start()
+        return True
 
-    def stopped(self):
-        self.restore_capture()
+    def toggle(self, s, e):
+        if self.running:                                  # stops the measurement or the autofocus
+            self.running = False
+            self.btn.Enabled = False
+            self.set_status(tr("Parando…"))
+            return
+        if self.thread is not None and self.thread.IsAlive:
+            return
+        if not self.apply_params():
+            return
+        self.af = None
+        self.begin(self.worker, tr("Capturando…"))
+
+    def stopped(self, note=None):
+        restored = self.restore_capture()
         if self.closing:
             self.Close()
             return
         self.btn.Text = tr("▶ Iniciar")
         self.btn.Enabled = True
-        self.set_status(tr("Parado. Formato de saída do SharpCap restaurado."))
+        self.btn_af.Enabled = True
+        self.btn_mode.Enabled = True
+        if note is not None:
+            self.show_note(note)
+        if restored:
+            self.set_status(tr("Parado. Formato de saída do SharpCap restaurado."))
+        else:
+            self.set_status(tr("ATENÇÃO: o formato de saída do SharpCap ficou em FITS. Escolha de novo %s no SharpCap.")
+                            % str(self.saved.get("fmt")))
+        self.redraw()
 
     def on_closing(self, s, e):
         """The capture thread may be waiting for SharpCap's interface, so it must not be waited for here:
@@ -1800,7 +2119,172 @@ class SolexFocoForm(Form):
             return
         self.restore_capture()
 
+    # ------------------------------------------------------------------ autofoco do telescópio
+    def get_focuser(self):
+        f = None
+        try:
+            f = SharpCap.Focusers.SelectedFocuser
+        except Exception:
+            pass
+        if f is None or not f.Connected:
+            raise Exception(tr("Nenhum focalizador motorizado conectado no SharpCap."))
+        return f
+
+    def focuser_max(self, f):
+        for name in ("MaxPosition", "MaxStep", "Maximum"):
+            try:
+                v = int(getattr(f, name))
+                if v > 0:
+                    return v
+            except Exception:
+                pass
+        return None
+
+    def start_autofocus(self, s, e):
+        if self.running or (self.thread is not None and self.thread.IsAlive):
+            return
+        if not self.apply_params():
+            return
+        if self.order0:
+            self.toggle_mode(None, None)                 # the solar edge exists only with the spectrum
+        try:
+            f = self.get_focuser()
+            p0 = int(f.Position)
+        except Exception as ex:
+            MessageBox.Show(str(ex), "pySolex-Foccus")
+            return
+        n = max(9, min(41, self.cfg["af_points"])) // 2
+        step, back = max(1, self.cfg["af_step"]), self.cfg["af_backlash"]
+        lo, hi = p0 - n * step, p0 + n * step
+        top = self.focuser_max(f)
+        if lo - back < 0 or (top is not None and hi > top):
+            MessageBox.Show(tr("A varredura iria de %d a %d, fora do curso do focalizador (0 a %s). O motor não foi movido. "
+                               "Diminua o passo, os pontos ou a folga.") % (lo - back, hi, "?" if top is None else top),
+                            "pySolex-Foccus")
+            return
+        q = tr("O motor vai se mover entre %d e %d (agora está em %d), em %d pontos.\n\nO Sol deve estar parado na fenda, "
+               "com uma borda perto do meio do quadro e sem saturar. Confirme que esse curso está livre.\n\nComeçar?")
+        if MessageBox.Show(q % (lo - back, hi, p0, 2 * n + 1), "pySolex-Foccus",
+                           MessageBoxButtons.YesNo) != DialogResult.Yes:
+            return
+        self.af = dict(pos=[], wid=[], best=None, start=p0, range=(lo - 0.5 * step, hi + 0.5 * step))
+        self.af_plan = (p0, step, n, back, top)
+        self.begin(self.af_worker, tr("Autofoco: medindo antes de mover o motor…"))
+
+    def move_focuser(self, target):
+        """Absolute move, inside the range the user confirmed. Returns the position reported by the focuser."""
+        self.check_stop()
+        p0, step, n, back, top = self.af_plan
+        target = int(round(target))
+        if not (p0 - n * step - back <= target <= p0 + n * step):
+            raise Exception("focuser target %d outside the confirmed range" % target)
+        f = self.get_focuser()
+        if int(f.Position) != target:
+            f.Move(target)
+            t0 = time.time()
+            time.sleep(0.3)
+            while f.IsMoving or (int(f.Position) != target and time.time() - t0 < 2.0):
+                if not self.running:
+                    for name in ("Stop", "Halt", "Abort"):    # if SharpCap offers it; otherwise the short move ends
+                        try:
+                            getattr(f, name)()
+                            break
+                        except Exception:
+                            pass
+                    raise Stopped()
+                if time.time() - t0 > 180:
+                    raise Exception(tr("O focalizador não terminou o movimento."))
+                time.sleep(0.1)
+        return int(f.Position)
+
+    def af_measure(self):
+        """Median limb width of several frames (the seeing changes the width from frame to frame)."""
+        vals, sat = [], 0.0
+        n = max(1, min(30, self.cfg["af_frames"]))
+        for k in range(n):
+            rows, mv = self.grab_one()
+            w, st, _peak = quick_limb(rows, mv)
+            sat = max(sat, st)
+            if isfin(w):
+                vals.append(w)
+        if len(vals) < (n + 1) // 2:
+            return NAN, sat
+        return median(vals), sat
+
+    def af_goto(self, target):
+        """Final approach always upwards, like the sweep, so that the backlash is the same."""
+        p0, step, n, back, top = self.af_plan
+        low = max(p0 - n * step - back, int(round(target)) - max(back, step))
+        self.move_focuser(low)
+        got = self.move_focuser(target)
+        time.sleep(0.7)
+        return got
+
+    def af_worker(self):
+        p0, step, n, back, top = self.af_plan
+        af = self.af
+        moved = False
+        note = None
+        try:
+            w0, sat = self.af_measure()
+            if sat > 0.01:
+                raise Exception(tr("Imagem saturada: reduza a exposição ou o ganho. O motor não foi movido."))
+            if not isfin(w0):
+                raise Exception(tr("Não há borda do Sol perto do meio do quadro. O motor não foi movido."))
+            moved = True
+            self.move_focuser(p0 - n * step - back)
+            for k in range(-n, n + 1):
+                self.post(lambda k=k: self.set_status(tr("Autofoco: ponto %d de %d…") % (k + n + 1, 2 * n + 1)))
+                got = self.move_focuser(p0 + k * step)
+                time.sleep(0.7)
+                w, _sat = self.af_measure()
+                af["pos"].append(got)
+                af["wid"].append(w)
+                self.post(self.redraw)
+            kind, best = autofocus_result(af["pos"], af["wid"])
+            if kind in ("ok", "edge"):
+                af["best"] = best
+                got = self.af_goto(best)
+                w1, _sat = self.af_measure()
+                if kind == "edge":
+                    note = ("aviso", tr("O melhor ponto está no fim da varredura (posição %d). O focalizador ficou lá: "
+                                      "clique de novo no autofoco para continuar.") % got)
+                elif isfin(w1) and w1 <= 1.15 * w0:
+                    note = ("ok", tr("Telescópio focado na posição %d: limbo de %.1f px (%.1f″). Antes: %.1f px na posição %d.")
+                            % (got, w1, w1 * optics(self.cfg)["scale"], w0, p0))
+                else:
+                    got = self.af_goto(p0)
+                    note = ("aviso", tr("O resultado não ficou melhor que o inicial (turbulência?). O focalizador voltou à "
+                                      "posição %d. Tente com mais quadros por ponto.") % got)
+            else:
+                got = self.af_goto(p0)
+                txt = (tr("A largura do limbo quase não mudou: aumente o passo. O focalizador voltou à posição %d.")
+                       if kind == "flat" else
+                       tr("A borda do Sol sumiu em muitos pontos: diminua o passo ou recentre o Sol. "
+                          "O focalizador voltou à posição %d."))
+                note = ("aviso", txt % got)
+        except Stopped:
+            try:
+                cur = int(self.get_focuser().Position)
+            except Exception:
+                cur = -1
+            note = ("aviso", tr("Autofoco interrompido na posição %d. A posição inicial era %d.") % (cur, p0))
+        except Exception as ex:
+            note = ("erro", str(ex) + (("\r\n" + tr("A posição inicial era %d.") % p0) if moved else ""))
+        self.running = False
+        if not self.post(lambda: self.stopped(note)):
+            self.restore_capture()
+
     # ------------------------------------------------------------------ exibição
+    def show_note(self, note):
+        """One message in the diagnosis box (end of the autofocus, repeated error)."""
+        lvl, txt = note
+        self.diag.Clear()
+        self.diag.SelectionColor = {"erro": Color.FromArgb(183, 28, 28), "aviso": Color.FromArgb(230, 81, 0),
+                                    "ok": Color.FromArgb(27, 94, 32)}[lvl]
+        self.diag.SelectionFont = Font("Segoe UI", 10, FontStyle.Bold)
+        self.diag.AppendText({"erro": "✖ ", "aviso": "▲ ", "ok": "✔ "}[lvl] + txt + "\r\n")
+
     def show(self, m, msgs, ind):
         self.last = m
         self.diag.Clear()
@@ -1908,14 +2392,16 @@ class SolexFocoForm(Form):
             # limbo
             if m["limbs"]:
                 L0 = m["limbs"][0]
-                a, b = max(0, L0["x"] - 50), min(len(S), L0["x"] + 51)
-                xs = list(range(a, b))
+                def edge(sp, x):                       # aligned by the edge: the Sun may drift
+                    a, b = max(0, x - 50), min(len(sp), x + 51)
+                    return [q - x for q in range(a, b)], sp[a:b]
                 ser = []
-                if an.best is not None:
-                    ser.append((xs, an.best["spatial"][a:b], C_BEST, "line", tr("melhor visto")))
-                ser.append((xs, Sn[a:b], C_LIMB, "line", tr("atual")))
+                bl = an.best_limb
+                if bl is not None and len(bl["spatial"]) == len(Sn):
+                    ser.append(edge(bl["spatial"], bl["x"]) + (C_BEST, "line", tr("melhor visto")))
+                ser.append(edge(Sn, L0["x"]) + (C_LIMB, "line", tr("atual")))
                 draw_plot(g, w2, h1, W - w2, h1, tr("Borda do limbo – %.2f px (turbulência ≈ %.1f px)") %
-                          (m["limb_fwhm"], o["seeing_px"]), ser, xlabel=tr("pixel ao longo da fenda"))
+                          (m["limb_fwhm"], o["seeing_px"]), ser, xlabel=tr("pixels a partir da borda"))
             else:
                 draw_plot(g, w2, h1, W - w2, h1, tr("Borda do limbo"), [], xlabel=tr("pixel ao longo da fenda"),
                           note=(tr("Ordem 0: o limbo não se aplica") if o0 else
@@ -1925,7 +2411,20 @@ class SolexFocoForm(Form):
                       [(list(range(len(S))), S, Color.DimGray, "line", "")], xlabel=tr("pixel ao longo da fenda"),
                       vlines=[(d["pos"], C_DUST) for d in m["dust"]] + [(L["x"], C_LIMB) for L in m["limbs"]],
                       hlines=[(m["maxval"], Color.Red)])
-        # histórico / curvas em V
+        if self.af is not None and self.af["pos"]:
+            self.draw_autofocus(g, 0, 2 * h1, W, h3)
+        else:
+            self.draw_history(g, W, h1, h3, o)
+        g.Dispose()
+        old = self.pic.Image
+        self.pic.Image = bmp
+        if old is not None:
+            old.Dispose()
+
+
+    def draw_history(self, g, W, h1, h3, o):
+        """Widths against time (V-curves made by turning a focus by hand)."""
+        an = self.an
         ser = []
         vls = []
         allv = []
@@ -1947,16 +2446,55 @@ class SolexFocoForm(Form):
                   ser, ylim=ylim, xlabel=tr("tempo desde 'Zerar' (s)"), vlines=vls,
                   hlines=[(o["slit0_px"] if self.order0 else o["line_floor"], C_NOW)],
                   note=None if ser else tr("Sem medidas ainda"))
-        g.Dispose()
-        old = self.pic.Image
-        self.pic.Image = bmp
-        if old is not None:
-            old.Dispose()
+
+    def draw_autofocus(self, g, x, y, w, h):
+        af = self.af
+        ps = [float(p) for p in af["pos"]]
+        ser = [(ps, af["wid"], C_LIMB, "dot", tr("limbo (telescópio)"))]
+        ok = [(p, v) for p, v in zip(ps, af["wid"]) if isfin(v)]
+        if len(ok) > 1:
+            ser.append(([p for p, _v in ok], [v for _p, v in ok], C_LIMB, "line", ""))
+        vl = [(float(af["start"]), Color.Gray)]
+        if af.get("best") is not None:
+            vl.append((float(af["best"]), C_BEST))
+        top = max([v for _p, v in ok]) * 1.15 if ok else 10
+        draw_plot(g, x, y, w, h, tr("Autofoco do telescópio – largura do limbo (px)"), ser, xlim=af["range"],
+                  ylim=(0, top), xlabel=tr("posição do focalizador (passos)"), vlines=vl)
+
+
+APP_KEY = "pySolex-Foccus window"      # one window for the whole SharpCap session, even if the script is run again
 
 
 def launch_solex_foco():
+    dom = System.AppDomain.CurrentDomain
+    f = dom.GetData(APP_KEY)
+    try:
+        if f is not None and not f.IsDisposed:
+            f.closing = False                             # it was closing after the last frame: stays open
+            f.Show()
+            if f.WindowState == FormWindowState.Minimized:
+                f.WindowState = FormWindowState.Normal
+            f.Activate()
+            return
+    except Exception:
+        pass
     f = SolexFocoForm()
+    dom.SetData(APP_KEY, f)
     f.Show()
+
+
+def open_when_ready():
+    """Opens the window in SharpCap's interface thread, after the script has finished loading."""
+    try:
+        clr.AddReference("PresentationFramework")
+        clr.AddReference("WindowsBase")
+        from System.Windows import Application
+        Application.Current.Dispatcher.BeginInvoke(Action(launch_solex_foco))
+    except Exception:
+        try:
+            SharpCap.MainWindow.RunInUIThread(launch_solex_foco)
+        except Exception:
+            pass                                          # the toolbar button always works
 
 
 try:
@@ -1964,3 +2502,5 @@ try:
 except Exception:
     _btn_icon = None
 SharpCap.AddCustomButton("pySolex-Foccus", _btn_icon, tr("pySolex-Foccus: foco e alinhamento do Sol'Ex"), launch_solex_foco)
+if load_settings()["autoopen"]:
+    open_when_ready()
